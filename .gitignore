@@ -1,0 +1,25 @@
+# Local environments and caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.DS_Store
+.env
+.env.*
+
+# Downloaded inputs, generated outputs and study metadata
+source/
+output/
+results/
+data/
+*.csv
+*.tsv
+*.gz
+*.zip
+*.fasta
+*.fa
+*.fastq
+*.fq
+*.soft.txt
+*.json
+!.vscode/*.json

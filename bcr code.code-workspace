@@ -1,0 +1,27 @@
+{
+  "folders": [
+    {
+      "name": "Overview",
+      "path": "."
+    },
+    {
+      "name": "00 \u2014 Downloaded data",
+      "path": "01_our_pairing/source"
+    },
+    {
+      "name": "01 \u2014 Our pairing rule",
+      "path": "01_our_pairing"
+    },
+    {
+      "name": "02 \u2014 Scirpy validation",
+      "path": "02_scirpy"
+    },
+    {
+      "name": "03 \u2014 Dandelion exploration",
+      "path": "03_dandelion"
+    }
+  ],
+  "settings": {
+    "explorer.sortOrder": "default"
+  }
+}
