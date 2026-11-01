@@ -5,7 +5,6 @@ is the rule stated in the conversation; no user-provided GEX whitelist is used.
 """
 from __future__ import annotations
 import argparse
-import copy
 import hashlib
 import importlib.metadata
 import inspect
@@ -16,85 +15,18 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-TRUE_VALUES = {"true", "t", "1"}
-FALSE_VALUES = {"false", "f", "0", "", "none", "nan", "<na>"}
-LOCI = {"IGH", "IGK", "IGL"}
-PARAMS = dict(library_type="ig", productive_only=True, min_umi=1,
-              umi_foldchange_cutoff=2, consensus_foldchange_cutoff=5,
-              ntop_vdj=1, ntop_vj=1, allow_exceptions=False,
-              filter_missing=False, filter_extra=False, filter_ambiguous=False,
-              verbose=False)
+# The numbered folders are presentation stages rather than Python packages.
+# Resolve them from this file so the entry point works from any current directory.
+import sys
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+for module_dir in (PROJECT_ROOT, PROJECT_ROOT / "02_scirpy", PROJECT_ROOT / "03_dandelion"):
+    sys.path.insert(0, str(module_dir))
 
-def flag(series: pd.Series) -> pd.Series:
-    """Parse explicit flags; never cast strings directly to bool."""
-    values = series.astype(str).str.strip().str.lower()
-    unexpected = set(values.unique()) - TRUE_VALUES - FALSE_VALUES
-    if unexpected:
-        raise ValueError(f"Unexpected boolean flags: {sorted(unexpected)}")
-    return values.isin(TRUE_VALUES)
-
-def eligibility(raw: pd.DataFrame) -> pd.Series:
-    return (flag(raw["is_cell"]) & flag(raw["high_confidence"])
-            & flag(raw["productive"]) & raw["chain"].isin(LOCI))
-
-def configurations(frame: pd.DataFrame, cell="barcode", locus="chain") -> pd.DataFrame:
-    x = frame.assign(H=frame[locus].eq("IGH").astype(int),
-                     L=frame[locus].isin(["IGK", "IGL"]).astype(int))
-    c = x.groupby(cell, sort=False)[["H", "L"]].sum()
-    c["single_pair"] = c.H.eq(1) & c.L.eq(1)
-    c["multiple"] = c.H.gt(1) | c.L.gt(1)
-    c["configuration"] = np.select(
-        [c.single_pair, c.H.eq(1)&c.L.eq(0), c.H.eq(0)&c.L.eq(1),
-         c.H.eq(1)&c.L.gt(1), c.H.gt(1)&c.L.eq(1), c.H.gt(1)&c.L.gt(1)],
-        ["1H_1L", "1H_0L", "0H_1L", "1H_multiL", "multiH_1L", "multiH_multiL"],
-        default="multiple_orphans")
-    return c
-
-def pairs(frame, cell="barcode", locus="chain", sequence_id="contig_id"):
-    conf = configurations(frame, cell, locus)
-    z = frame[frame[cell].isin(conf.index[conf.single_pair])]
-    h = z[z[locus].eq("IGH")].set_index(cell)[sequence_id].rename("heavy_id")
-    l = z[z[locus].isin(["IGK","IGL"])].set_index(cell)[sequence_id].rename("light_id")
-    return pd.concat([h,l],axis=1)
-
-def selected_rows(checked):
-    return checked[~flag(checked["ambiguous"]) & ~flag(checked["extra"])
-                   & flag(checked["productive"]) & checked.locus.isin(LOCI)].copy()
-
-def support_table(frame, selected_pairs):
-    """Selected chain vs strongest OTHER eligible chain of the same H/L class.
-
-    This custom measure is independent of Dandelion's internal fold-change rule.
-    Raw contigs are not collapsed by CDR3, V/J identity or isotype.
-    """
-    out = pd.DataFrame(index=selected_pairs.index)
-    for tag, loci in [("heavy",["IGH"]),("light",["IGK","IGL"])]:
-        sub = frame[frame.chain.isin(loci)].copy()
-        ranking = sub.sort_values(["umis","reads","contig_id"],ascending=[False,False,True])
-        ranking["rank"] = ranking.groupby("barcode").cumcount()
-        top = ranking[ranking["rank"].eq(0)].set_index("barcode")
-        second = ranking[ranking["rank"].eq(1)].set_index("barcode")
-        lookup = sub.set_index("contig_id")
-        picked = selected_pairs[f"{tag}_id"]
-        selected_umi = picked.map(lookup.umis).astype(float)
-        selected_reads = picked.map(lookup.reads).astype(float)
-        largest_other = top.umis.reindex(out.index).astype(float)
-        is_top = picked.eq(top.contig_id.reindex(out.index))
-        largest_other.loc[is_top] = second.umis.reindex(out.index[is_top]).fillna(0).values
-        out[f"{tag}_selected_umis"] = selected_umi
-        out[f"{tag}_selected_reads"] = selected_reads
-        out[f"{tag}_max_other_umis"] = largest_other
-        out[f"{tag}_umi_ratio"] = selected_umi / largest_other.replace(0,np.nan)
-        out.loc[largest_other.eq(0),f"{tag}_umi_ratio"] = np.inf
-        out[f"{tag}_umi_fraction"] = selected_umi / sub.groupby("barcode").umis.sum().reindex(out.index)
-        out[f"{tag}_full_length"] = flag(picked.map(lookup.full_length))
-        out[f"{tag}_cdr3_aa"] = picked.map(lookup.cdr3)
-        out[f"{tag}_c_gene"] = picked.map(lookup.c_gene)
-    return out
+from bcr_common import flag, eligibility, configurations, pairs
+from scirpy_pairing import run_scirpy
+from dandelion_pairing import PARAMS, run_dandelion, run_default_allowances
 
 def process_sample(row, root, out, run_defaults=True):
-    import dandelion as ddl
-    import scirpy as ir
     from Bio import SeqIO
     sample = row["sample_id"]
     started = time.time()
@@ -119,25 +51,8 @@ def process_sample(row, root, out, run_defaults=True):
     cfg = configurations(f)
     baseline = pairs(f)
 
-    # Same eligible contigs and Cell Ranger annotations in all arms.
-    vdj = ddl.read_10x_vdj(f,remove_malformed=True)
-    input_airr = vdj.data.copy(deep=True)
-    checked = ddl.pp.check_contigs(vdj,**PARAMS)
-    q = checked.data.copy(deep=True).reset_index(drop=True)
-    chosen = selected_rows(q)
-    dp = pairs(chosen,"cell_id","locus","sequence_id")
-    pcfg = configurations(chosen,"cell_id","locus")
-    support = support_table(f,dp)
-
-    # Independent reader and chain_qc, from the identical eligible CSV rows.
-    scirpy_input = out / "temporary_eligible_contigs.csv"
-    f.drop(columns=["sequence","sequence_sha256"],errors="ignore").to_csv(scirpy_input,index=False)
-    sc = ir.io.read_10x_vdj(scirpy_input,filtered=False)
-    # Harmonized: the baseline did not impose an additional junction-AA filter.
-    ir.pp.index_chains(sc,filter=("productive",))
-    ir.tl.chain_qc(sc)
-    sq = sc.obs[["receptor_type","receptor_subtype","chain_pairing"]].copy()
-    scirpy_input.unlink()
+    q, chosen, dp, pcfg, support, input_airr = run_dandelion(f)
+    sq = run_scirpy(f, out)
 
     cells = cfg.rename(columns={"H":"original_H","L":"original_L","single_pair":"baseline_strict"}).copy()
     cells = cells.join(baseline.add_prefix("baseline_")).join(dp.add_prefix("dandelion_"))
@@ -183,15 +98,7 @@ def process_sample(row, root, out, run_defaults=True):
 
     defaults_count = None
     if run_defaults:
-        defaults = ddl.pp.check_contigs(ddl.Dandelion(input_airr.copy(deep=True)),
-              **(PARAMS | {"ntop_vj":2,"allow_exceptions":True}))
-        defaults_df = defaults.data.copy().reset_index(drop=True)
-        default_pairs = pairs(selected_rows(defaults_df),"cell_id","locus","sequence_id")
-        cells["dandelion_default_exact_pair"] = cells.index.isin(default_pairs.index)
-        defaults_count = len(default_pairs)
-        flags = defaults_df[["sequence_id","extra","ambiguous"]].rename(
-            columns={"extra":"default_extra","ambiguous":"default_ambiguous"})
-        q = q.merge(flags,on="sequence_id",how="left",validate="one_to_one")
+        q, defaults_count = run_default_allowances(input_airr, q, cells)
 
     # Provenance-first contig audit; raw sequences remain in the public FASTA input.
     raw_audit = f.drop(columns=["sequence"]).rename(columns={"contig_id":"sequence_id"})
