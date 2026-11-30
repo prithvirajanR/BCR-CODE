@@ -1,30 +1,45 @@
 # BCR CODE
 
-Code for Coates GSE287808 BCR heavy–light pairing, followed by a Scirpy check and Dandelion exploration.
+Open this folder or `bcr code.code-workspace` in VS Code.
 
-| Step | Script | Purpose |
+| Stage | Code | Purpose |
 |---|---|---|
-| Download | `01_our_pairing/download_coates_bcr.py` | Retrieve the authors’ processed BCR annotation and FASTA files |
-| Our pairing rule | `01_our_pairing/prepare_coates_pairs.py` | Retain eligible contigs and select exactly one heavy and one light per library/barcode |
-| Scirpy | `02_scirpy/scirpy_pairing.py` | Independently read eligible contigs and classify chains with Scirpy |
-| Dandelion | `03_dandelion/dandelion_pairing.py` | Select constrained pairs, run the default-allowance arm and calculate support |
-| Comparison coordinator | `03_dandelion/comparison/compare_bcr_qc.py` | Prepare shared inputs, call both tools and write the comparison outputs |
-| Comparison validation | `03_dandelion/comparison/validate_results.py` | Check saved comparison tables and assemble review sets |
+| 01 | [Initial pairing](01_our_pairing/prepare_coates_pairs.py) | Require exactly one eligible heavy and one eligible light chain per library and barcode |
+| 02 | [Scirpy check](02_scirpy/scirpy_pairing.py) | Check the strict pairing calls using Scirpy |
+| 03 | [Dandelion audit](03_dandelion/analyze_dandelion_additional.py) | Review the additional pairs selected in the separate Dandelion analysis |
+| 04 | [Clonal analysis](04_clonal_analysis) | Estimate a threshold with SHazaM and group heavy chains by donor with Change-O |
+| 05 | [Isotype analysis](05_isotype_analysis) | Summarize constant-gene classes and compare paired blood and nasal samples |
+| 06 | [CDR3 analysis](06_cdr3_analysis) | Summarize CDR3 lengths and exact amino-acid sharing |
+| 07 | [Donor profile](07_dataset_profile) | Show how many strict-pair cells each donor contributed |
 
-The strict rule requires `productive`, `high_confidence`, and `is_cell` to be true, with chain IGH, IGK, or IGL. It produced 75,250 strict pairs. Scirpy reproduced that count with zero baseline disagreements. The constrained Dandelion arm retained the same core and selected 22,832 additional pairs for review; these remain separate from the strict result.
+Stages 04–07 use the strict-pair dataset. The heavy-chain clone assignments are exploratory. Exact CDR3 sharing alone does not establish antigen specificity.
 
-## Files and environment
+## Run the analysis
 
-Open `bcr code.code-workspace` in VS Code. Downloaded data, metadata tables, and generated results are excluded from Git; they remain in the local working folder. A fresh clone therefore does not contain the saved analysis results or downloaded inputs.
+Use a Python environment with `04_clonal_analysis/requirements.txt` installed. For stage 04, put `Rscript` on your PATH and install Change-O in the active Python environment. The saved clonal run used R 4.5.3, SHazaM 1.1.2, and Change-O 1.3.5. The R scripts also use `jsonlite` and `ggplot2`.
 
-The baseline dependencies are in `01_our_pairing/requirements.txt`. For the baseline workflow, install those dependencies, then run the downloader and pairing script in that order. Each script resolves paths relative to its own location.
+Run from the repository root:
 
-`bcr_common.py` contains the unchanged shared eligibility, barcode-counting and strict-pair helpers. Scirpy and Dandelion modules are called by the comparison coordinator; they are not separate command-line workflows. The entry point, arguments, input paths and output paths are unchanged.
+```sh
+python 01_our_pairing/download_coates_bcr.py
+python 01_our_pairing/prepare_coates_pairs.py
+python 04_clonal_analysis/prepare_input.py
+Rscript 04_clonal_analysis/run_shazam_distances.R 04_clonal_analysis
+Rscript 04_clonal_analysis/run_shazam_default.R 04_clonal_analysis
+python 04_clonal_analysis/run_changeo_default.py
+python 04_clonal_analysis/validate_default_density.py
+python 05_isotype_analysis/analyze_isotypes.py
+python 05_isotype_analysis/paired_tissue_tests.py
+python 06_cdr3_analysis/analyze_cdr3.py
+python 07_dataset_profile/donor_overview.py
+```
 
-The comparison has a separate recorded environment in `03_dandelion/comparison/environment_lock.txt`. Its downloader is `fetch_geo.py`; its scripts expect an uncompressed `data/` layout and a generated sample manifest. See [methods and decisions](03_dandelion/comparison/METHODS_AND_DECISIONS.md) and each script’s arguments before reproducing the comparison.
+The baseline scripts use `01_our_pairing/source/` for downloaded files and `01_our_pairing/output/` for strict pairing tables. Downstream scripts write to their stage's `results/` directory. Use a fresh clonal stage directory for a different input, since SHazaM and Change-O reuse existing per-donor outputs.
 
-`03_dandelion/independent_audit.py` is retained as historical code. Its original paths and documentation dependencies have not been adapted to this reorganized folder.
+For the optional historical GMM comparison, pass `--gmm-reference /path/to/prior/clonal_analysis` to the validation script. The reference directory must have `results/clone_assignments.tsv.gz` and `shazam/threshold_details.json`.
 
-Computational pairs and tool agreement do not establish biological pairing accuracy, singlet status, antigen binding, or neutralization. No analysis was rerun when preparing this repository.
+## Scirpy and Dandelion comparison
 
-Saved results and validation hashes describe the original run before this code separation; they were not regenerated.
+The [comparison coordinator](03_dandelion/comparison/compare_bcr_qc.py) runs both tools. It uses the separate [comparison environment](03_dandelion/comparison/environment_lock.txt) and inputs prepared by [fetch_geo.py](03_dandelion/comparison/fetch_geo.py). Run the Dandelion audit after the coordinator has produced the per-library cell and contig tables under `03_dandelion/comparison/results/`. See the [comparison methods](03_dandelion/comparison/METHODS_AND_DECISIONS.md).
+
+Study inputs, intermediate files, figures, and results are kept outside Git.

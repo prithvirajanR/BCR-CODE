@@ -1,9 +1,4 @@
 {
-  "files.exclude": {
-    "01_our_pairing": true,
-    "02_scirpy": true,
-    "03_dandelion": true
-  },
   "search.exclude": {
     "**/*.tsv.gz": true,
     "**/*.csv.gz": true,

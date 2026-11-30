@@ -23,3 +23,10 @@ data/
 *.soft.txt
 *.json
 !.vscode/*.json
+
+# Clonal analysis intermediates and local environments
+/04_clonal_analysis/input/
+/04_clonal_analysis/shazam/
+/04_clonal_analysis/shazam_default_density/
+/04_clonal_analysis/changeo_default_density/
+r-env/

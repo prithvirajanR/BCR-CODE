@@ -5,23 +5,44 @@
       "path": "."
     },
     {
-      "name": "00 \u2014 Downloaded data",
-      "path": "01_our_pairing/source"
-    },
-    {
-      "name": "01 \u2014 Our pairing rule",
+      "name": "01 — Our pairing rule",
       "path": "01_our_pairing"
     },
     {
-      "name": "02 \u2014 Scirpy validation",
+      "name": "02 — Scirpy validation",
       "path": "02_scirpy"
     },
     {
-      "name": "03 \u2014 Dandelion exploration",
+      "name": "03 — Dandelion exploration",
       "path": "03_dandelion"
+    },
+    {
+      "name": "04 — Clonal analysis",
+      "path": "04_clonal_analysis"
+    },
+    {
+      "name": "05 — Isotype analysis",
+      "path": "05_isotype_analysis"
+    },
+    {
+      "name": "06 — CDR3 analysis",
+      "path": "06_cdr3_analysis"
+    },
+    {
+      "name": "07 — Donor profile",
+      "path": "07_dataset_profile"
     }
   ],
   "settings": {
-    "explorer.sortOrder": "default"
+    "explorer.sortOrder": "default",
+    "files.exclude": {
+      "01_our_pairing": true,
+      "02_scirpy": true,
+      "03_dandelion": true,
+      "04_clonal_analysis": true,
+      "05_isotype_analysis": true,
+      "06_cdr3_analysis": true,
+      "07_dataset_profile": true
+    }
   }
 }
